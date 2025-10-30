@@ -1,0 +1,97 @@
+from django.db import models
+from django.contrib.auth.models import AbstractUser
+from django.db.models import signals
+from embed_video.fields import EmbedVideoField
+from django.db.models import Max
+
+
+class User(AbstractUser):
+    options=(("student","student"),("instructor","instructor"))
+    role= models.CharField(max_length=100,choices=options,default="student")
+
+class InstructorProfile(models.Model):
+    user=models.OneToOneField(User,on_delete=models.CASCADE,related_name="instrutor")
+    profile_pic=models.ImageField(upload_to="images",null=True,blank=True,default="images/prof.jpg")
+    expertise=models.CharField(max_length=100,null=True,blank=True)
+    description=models.TextField(null=True,blank=True)
+
+    def __str__(self):
+        return self.user.username
+
+def create_prof(sender,instance,created,**kwargs):
+    if created and instance.role=="instructor":
+        InstructorProfile.objects.create(user=instance)
+signals.post_save.connect(create_prof,User)        
+
+
+class Category(models.Model):
+    category_name=models.CharField(max_length=100,unique=True)
+
+
+    def __str__(self):
+        return self.category_name
+    
+
+# class Modules(models)
+class Courses(models.Model):
+    owner=models.ForeignKey(User,on_delete=models.SET_NULL,null=True,related_name="owner")
+    category=models.ManyToManyField(Category,related_name="category")
+    title=models.CharField(max_length=200)
+    description=models.TextField()
+    image=models.ImageField(upload_to="course_images",null=True,blank=True,default="course_images/default.jpg")
+    price=models.DecimalField(max_digits=5,decimal_places=2)
+    thumbnail=EmbedVideoField()
+    created_date=models.DateField(auto_now_add=True)
+
+    def __str__(self):
+        return self.title
+    
+class Module(models.Model):
+    course_instance=models.ForeignKey(Courses,on_delete=models.CASCADE,related_name="module")
+    title=models.CharField(max_length=100)
+    order=models.IntegerField()
+
+    def __str__(self):
+        return f'{self.course_instance.title}-----------{self.title}' 
+    
+    def save(self,*args,**kwargs):
+        max_order=Module.objects.filter(course_instance=self.course_instance).aggregate(max=Max('order')).get('max') or 0
+        self.order=max_order+1
+        super().save(*args,**kwargs)
+
+class Lesson(models.Model):
+    module_instance=models.ForeignKey(Module,on_delete=models.CASCADE,related_name="lesson")
+    title=models.CharField(max_length=200)
+    video=EmbedVideoField()
+    order=models.IntegerField()
+
+
+    def __str__(self):
+        return f'{self.module_instance}---------{self.title}' 
+    
+    def save(self,*args,**kwargs):
+
+        les_order=Lesson.objects.filter(module_instance=self.module_instance).aggregate(max=Max('order')).get('max') or 0
+        self.order=les_order+1
+        super().save(*args,**kwargs)
+
+
+
+class Kart(models.Model):
+    course_instance=models.ForeignKey(Courses,on_delete=models.CASCADE,related_name="cart")
+    user_instance=models.ForeignKey(User,on_delete=models.CASCADE,related_name="user_cart")
+
+    def __str__(self):
+        return self.course_instance.title
+    
+class Order(models.Model):
+    course_instances=models.ManyToManyField(Courses,related_name="order")
+    student=models.ForeignKey(User,on_delete=models.CASCADE)
+    total=models.DecimalField(max_digits=10,decimal_places=2)
+    is_paid=models.BooleanField(default=False)
+    rzp_order_id=models.CharField(max_length=100,null=True)
+    added_date=models.DateField(auto_now_add=True)
+
+
+    def __str__(self):
+        return self.rzp_order_id
